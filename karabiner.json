@@ -131,7 +131,7 @@
                             {
                                 "conditions": [
                                     {
-                                        "bundle_identifiers": ["^com\\.microsoft\\.VSCode$"],
+                                        "bundle_identifiers": ["^dev\\.zed\\.Zed$"],
                                         "type": "frontmost_application_if"
                                     }
                                 ],

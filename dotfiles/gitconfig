@@ -2,6 +2,7 @@
 	co = checkout
 	cm = commit -m
 	s = status
+	ds = diff --staged
 	amend = commit --amend -C HEAD
 	lg = log --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
   lb = "!f() { \
@@ -35,4 +36,4 @@
 	# https://git-scm.com/docs/git-config#git-config-pushdefault
 	default = current
 [core]
-	editor = code --wait
+	editor = nvim
