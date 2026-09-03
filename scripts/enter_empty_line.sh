@@ -26,13 +26,32 @@ _colored_pwd() {
 }
 
 _enter_empty_line() {
-  if [[ -z "$BUFFER" ]]; then
+  if [[ -z "${BUFFER:-}" ]]; then
     _colored_pwd
     if git rev-parse --is-inside-work-tree &>/dev/null; then
       git status -s -b
     fi
   fi
-  zle accept-line
+  if [[ -n "${ZSH_VERSION:-}" ]]; then
+    zle accept-line
+  fi
 }
-zle -N _enter_empty_line
-bindkey "^M" _enter_empty_line
+
+_enter_empty_line_bash() {
+  if [[ -z "$READLINE_LINE" ]]; then
+    _colored_pwd
+    if git rev-parse --is-inside-work-tree &>/dev/null; then
+      git status -s -b
+    fi
+  fi
+}
+
+if [[ -n "${ZSH_VERSION:-}" ]]; then
+  zle -N _enter_empty_line
+  bindkey "^M" _enter_empty_line
+elif [[ -n "${BASH_VERSION:-}" && $- == *i* ]]; then
+  # Run the helper on Ctrl-X Ctrl-G, then make Enter invoke it before
+  # Readline's normal accept-line action (Ctrl-J).
+  bind -x '"\C-x\C-g":_enter_empty_line_bash'
+  bind '"\C-m":"\C-x\C-g\C-j"'
+fi
