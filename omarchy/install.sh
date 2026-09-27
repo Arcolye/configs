@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # Re-applies personal Omarchy customizations. Safe to re-run.
-# Files Omarchy rewrites itself (shell.json, hypr/*.lua) are edited in place,
-# never symlinked: its migrations replace them via tmp+mv, which would
-# silently turn a symlink back into a plain file.
+# Only files Omarchy never rewrites on its own are symlinked. shell.json and
+# autostart.lua are edited in place: Omarchy replaces files like these via
+# tmp+mv, which would silently turn a symlink back into a plain file.
 
 set -e
 
@@ -13,14 +13,32 @@ AUTOSTART="$HOME/.config/hypr/autostart.lua"
 PLUGIN_TARGET="$HOME/.config/omarchy/plugins/sahv.monitor"
 MONITOR_OFF_STATE="$HOME/.local/state/omarchy/monitor-off-timeout"
 NEVER_LOCK=315360000
+CLOCK_FORMAT="h:mm AP"
+
+# Symlinks a repo file into place, backing up a differing file it replaces.
+link_file() {
+  local source="$1" target="$2"
+  mkdir -p "$(dirname "$target")"
+  if [ -f "$target" ] && [ ! -L "$target" ] && ! cmp -s "$source" "$target"; then
+    mv "$target" "$target.bak.$(date +%s)"
+    echo "Backed up existing $target"
+  fi
+  ln -sfn "$source" "$target"
+}
+
+plugin_enabled() {
+  omarchy plugin list --json 2>/dev/null | jq -e --arg id "$1" 'any(.[]; .id == $id and .enabled)' >/dev/null
+}
 
 echo "Applying Omarchy customizations..."
 
 command -v hypridle >/dev/null 2>&1 || omarchy pkg add hypridle
 
-mkdir -p "$HOME/.local/bin" "$HOME/.config/omarchy/plugins"
-ln -sfn "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-monitor-off-set"
+link_file "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-monitor-off-set"
+link_file "$OMARCHY_DIR/hypr/looknfeel.lua" "$HOME/.config/hypr/looknfeel.lua"
+link_file "$OMARCHY_DIR/starship.toml" "$HOME/.config/starship.toml"
 
+mkdir -p "$(dirname "$PLUGIN_TARGET")"
 if [ -d "$PLUGIN_TARGET" ] && [ ! -L "$PLUGIN_TARGET" ]; then
   echo "Skipping plugin link: $PLUGIN_TARGET is a real directory. Move it aside and re-run."
 else
@@ -29,23 +47,32 @@ fi
 
 omarchy toggle screensaver-off on
 
-# Omarchy's idle lock also turns the display off; hypridle owns that instead.
-if [ -f "$SHELL_JSON" ] && ! jq -e ".idle.lock == $NEVER_LOCK" "$SHELL_JSON" >/dev/null; then
-  tmp=$(mktemp)
-  jq ".idle.lock = $NEVER_LOCK" "$SHELL_JSON" >"$tmp" && mv "$tmp" "$SHELL_JSON"
-fi
-
 mkdir -p "$(dirname "$AUTOSTART")"
 touch "$AUTOSTART"
 grep -Fqx 'o.launch_on_start("hypridle")' "$AUTOSTART" ||
   printf '%s\n' 'o.launch_on_start("hypridle")' >>"$AUTOSTART"
 
-# Swap the stock Display widget for the clone. Needs a running shell.
-if ! omarchy plugin list --json 2>/dev/null | jq -e 'any(.[]; .id == "sahv.monitor" and .enabled)' >/dev/null; then
+# Bar widgets. Enabling goes through the running shell, which writes
+# shell.json itself, so this runs before the direct shell.json edits below.
+if ! plugin_enabled sahv.monitor; then
   omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
   sleep 1
   omarchy plugin enable sahv.monitor >/dev/null 2>&1 ||
     echo "Could not enable sahv.monitor (is the Omarchy shell running?). Run: omarchy plugin enable sahv.monitor"
+fi
+
+if ! plugin_enabled omarchy.tailscale; then
+  omarchy plugin enable omarchy.tailscale --section right --before omarchy.agents >/dev/null 2>&1 ||
+    omarchy plugin enable omarchy.tailscale --section right >/dev/null 2>&1 ||
+    echo "Could not enable omarchy.tailscale (is the Omarchy shell running?). Run: omarchy plugin enable omarchy.tailscale"
+fi
+
+# Omarchy's idle lock also turns the display off; hypridle owns that instead.
+SHELL_JSON_EDIT='.idle.lock = $lock | (.bar.layout[][] | select(.id == "omarchy.clock") | .format) = $clock'
+if [ -f "$SHELL_JSON" ]; then
+  tmp=$(mktemp)
+  jq --argjson lock "$NEVER_LOCK" --arg clock "$CLOCK_FORMAT" "$SHELL_JSON_EDIT" "$SHELL_JSON" >"$tmp"
+  if cmp -s "$tmp" "$SHELL_JSON"; then rm -f "$tmp"; else mv "$tmp" "$SHELL_JSON"; fi
 fi
 
 # Regenerates hypridle.conf and (re)starts hypridle, keeping any saved choice.
