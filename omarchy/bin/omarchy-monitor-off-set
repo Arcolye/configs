@@ -1,0 +1,43 @@
+#!/bin/bash
+
+# omarchy:summary=Set the auto monitor-off idle timeout (seconds, or "off" to disable) and apply it via hypridle.
+# omarchy:args=<seconds|off>
+# omarchy:examples=omarchy-monitor-off-set 3600 | omarchy-monitor-off-set off
+
+set -euo pipefail
+
+VALUE="${1:?Usage: omarchy-monitor-off-set <seconds|off>}"
+STATE_DIR="$HOME/.local/state/omarchy"
+STATE_FILE="$STATE_DIR/monitor-off-timeout"
+CONF="$HOME/.config/hypr/hypridle.conf"
+STAY_AWAKE_FILE="$HOME/.local/state/omarchy/indicators/stay-awake"
+
+mkdir -p "$STATE_DIR"
+
+if [[ "$VALUE" == "off" ]]; then
+  TIMEOUT_SECONDS=315360000
+else
+  [[ "$VALUE" =~ ^[0-9]+$ ]] || { echo "seconds must be a non-negative integer, or 'off'" >&2; exit 1; }
+  TIMEOUT_SECONDS="$VALUE"
+fi
+
+echo "$VALUE" > "$STATE_FILE"
+
+cat > "$CONF" <<EOF
+general {
+    ignore_dbus_inhibit = false
+}
+
+listener {
+    timeout = $TIMEOUT_SECONDS
+    on-timeout = [ -f "$STAY_AWAKE_FILE" ] || hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'
+    on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'
+}
+EOF
+
+pkill -x hypridle 2>/dev/null || true
+sleep 0.2
+# Launched through Hyprland's own exec dispatcher, not this script's shell,
+# so the new hypridle inherits a real Wayland connection regardless of who
+# (a terminal, a QML Process with no tty, etc.) invoked this script.
+hyprctl dispatch 'hl.dsp.exec_cmd([[uwsm-app -- hypridle]])' >/dev/null 2>&1 || true

@@ -28,6 +28,7 @@ source ~/.zshrc
 - **`scripts/`** — Helper scripts auto-sourced by zshrc (glob `~/.configs/scripts/*.sh`)
 - **`install_mac.sh` / `install_apt.sh`** — Platform-specific installers (Homebrew on mac, apt on Debian); both call `link_dotfiles.sh`
 - **`karabiner.json`** — macOS keyboard remapping (caps→ctrl/esc, command tap overrides)
+- **`omarchy/`** — Omarchy customizations, applied by `omarchy/install.sh` (called from `install_omarchy.sh`, safe to re-run): hypridle-based monitor-off with no screensaver or auto-lock, plus the `sahv.monitor` Display panel clone with an "Auto Monitor Off" picker. `bin/` and `plugins/` are symlinked into place; files Omarchy rewrites itself (`~/.config/omarchy/shell.json`, `~/.config/hypr/*.lua`) are edited in place by the installer and must never be symlinked, since Omarchy migrations replace them via tmp+mv. The plugin symlink disables hot-reload, so run `omarchy restart shell` after editing it.
 
 Most dotfiles are managed via symlinks, not copies. `link_dotfiles.sh` creates:
 - `~/.zshrc` as a local entrypoint that sources `dotfiles/zshrc`

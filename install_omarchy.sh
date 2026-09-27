@@ -28,5 +28,7 @@ fi
 
 ln -sfn "$SCRIPT_DIR/dotfiles/gitconfig" "$HOME/.gitconfig"
 
+"$SCRIPT_DIR/omarchy/install.sh"
+
 echo "Omarchy setup complete!"
 echo "Restart your terminal or run: source ~/.bashrc"
