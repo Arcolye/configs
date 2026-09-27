@@ -31,6 +31,7 @@ source ~/.zshrc
 
 Most dotfiles are managed via symlinks, not copies. `link_dotfiles.sh` creates:
 - `~/.zshrc` as a local entrypoint that sources `dotfiles/zshrc`
+- A guarded block appended to `~/.bashrc` that sources `dotfiles/bashrc` (works alongside Omarchy-managed bashrc content)
 - `~/.tmux.conf` → `dotfiles/tmux.conf`
 - `~/.gitconfig` → `dotfiles/gitconfig`
 - `~/.oh-my-zsh/themes/sahv.zsh-theme` → `dotfiles/sahv.zsh-theme`

@@ -1,0 +1,4 @@
+# Personal bash config, sourced from ~/.bashrc
+
+# Typing a bare directory name (e.g. `~`) cds into it
+shopt -s autocd
