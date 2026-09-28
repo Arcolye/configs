@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Hyprland
 import QtQuick
 
 // Wraps the stock Omarchy menu so it keeps tracking upstream: Menu.qml is
@@ -30,6 +31,7 @@ Item {
   }
 
   function close() { if (menu) menu.close() }
+  function toggle() { opened ? close() : open('{"menu":"root"}') }
   function refresh() { return menu ? menu.refresh() : "ok" }
   function ping() { return "ok" }
 
@@ -72,6 +74,17 @@ Item {
       + 'last=$(stat -c %Y "$f" 2>/dev/null || echo 0); wait=$(( 10 - ($(date +%s) - last) )); '
       + '[ "$wait" -gt 0 ] && sleep "$wait"; '
       + 'touch "$f" && omarchy-shell shell rescanPlugins'])
+  }
+
+  // SUPER+SPACE is bound to this (hl.dsp.global("sahv:menu")) instead of
+  // `omarchy-menu toggle`, which spends ~55ms spawning jq and a quickshell
+  // IPC client before the shell even hears about the key press. Same
+  // effect as the host's toggle: open at the root menu, or close.
+  GlobalShortcut {
+    appid: "sahv"
+    name: "menu"
+    description: "Toggle the Omarchy menu"
+    onPressed: root.toggle()
   }
 
   // The stock menu reads only shell.appLibrary from its shell handle.

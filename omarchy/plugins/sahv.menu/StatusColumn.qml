@@ -10,17 +10,24 @@ import qs.Ui
 // Opening a widget's panel swaps it into the column's place: the column
 // fades out while the panel is open and back in when it closes.
 //
-// The swap is done by geometry, not by hosting the panel. KeyboardPanel
-// treats the icon's window as a right-edge bar and puts the panel's right
-// edge just left of that window (screen width - window width - its gap).
-// So this window starts at the column's left edge and is sized to put that
-// edge exactly on the column's right edge: a 380 wide panel, the width most
-// panels use and the column's own, covers the column exactly. Wider panels
-// (clock, weather) extend further left. Vertically, panels normally centre
-// on their icon; every panel here is switched to KeyboardPanel's
-// centerOnBar, which clock and weather already use, so all of them centre
-// on the screen, level with the menu card and the column.
-PanelWindow {
+// The card is drawn inside the stock menu's own window rather than a window
+// of its own, so it appears in the same frame as the menu card, above the
+// menu's scrim, and clicks on it never take the keyboard from the menu. A
+// separate window would have to be created on every open, after the menu's,
+// to stack above it; that cost a visible delay.
+//
+// Panels place themselves from the window their anchor item lives in, and
+// the menu's window is full-screen, which would throw that off. So each
+// panel is pointed at an anchor in a small invisible window instead.
+// KeyboardPanel treats the anchor's window as a right-edge bar and puts the
+// panel's right edge just left of it (screen width - window width - its
+// gap), so that window is sized to land the edge exactly on the column's
+// right edge: a 380 wide panel, the width most panels use and the column's
+// own, covers the column exactly. Wider panels (clock, weather) extend
+// further left. Every panel is also switched to centerOnBar, which clock
+// and weather already use, so all of them centre vertically on the screen,
+// level with the menu card and the column.
+Item {
   id: column
 
   property var menu: null
@@ -31,26 +38,15 @@ PanelWindow {
 
   readonly property int columnWidth: Style.space(380)
   readonly property int gap: Style.space(10)
-  readonly property bool shown: !!menu && !!menuPanel && !!menuCard
-    && menuPanel.visible && menu.mode === "menu"
-  // The menu's window is recreated on every open and starts at zero width
-  // until Hyprland configures it full-screen; placing the column from that
-  // made it map at a transient width and jump into place over a few frames.
-  readonly property bool geometryReady: !!menuPanel && !!menuCard && !!screen
-    && menuPanel.width === screen.width && menuCard.width > 0
-  readonly property bool ready: shown && geometryReady
-  // Layer surfaces on the same layer stack in map order, so the column must
-  // map after the menu's full-screen window or that window's scrim covers it
-  // and takes its clicks. Deferred a turn past the menu being ready.
-  property bool mapped: false
+  // Not in picker (dmenu) mode, which keeps the stock menu alone.
+  readonly property bool shown: !!menu && !!menuPanel && !!menuCard && menu.mode === "menu"
+  readonly property bool menuVisible: !!menuPanel && menuPanel.visible
   readonly property real columnLeft: menuCard ? menuCard.x - gap - columnWidth : 0
   readonly property real columnRight: columnLeft + columnWidth
   // KeyboardPanel's default gap between its anchor window and the panel.
   readonly property int panelGap: Style.gapsOut
-  // Never narrower than the column itself; on a screen too narrow for the
-  // alignment, panels then sit a little left of the column instead.
-  readonly property int windowWidth: Math.max(columnWidth,
-    Math.round((screen ? screen.width : 0) - columnRight - panelGap))
+  readonly property int anchorWindowWidth: Math.max(1,
+    Math.round((targetScreen ? targetScreen.width : 0) - columnRight - panelGap))
 
   // True while a widget's panel stands in for the column. The tray is left
   // out: its drawer and menus are small popups hung off its visible icons.
@@ -111,7 +107,7 @@ PanelWindow {
     function onWidgetsChanged() { column.refreshWidgetCache() }
   }
 
-  readonly property var focusedScreen: {
+  readonly property var targetScreen: {
     var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     var screens = Quickshell.screens
     for (var i = 0; i < screens.length; i++) if (screens[i].name === name) return screens[i]
@@ -148,30 +144,12 @@ PanelWindow {
     return ({ id: id })
   }
 
-  screen: focusedScreen
-  visible: mapped
-  color: "transparent"
-  exclusionMode: ExclusionMode.Ignore
-  anchors { top: true; bottom: true; left: true }
-  margins.left: Math.max(0, Math.round(columnLeft))
-  implicitWidth: windowWidth
-  // No input while swapped out; the panel's own overlay handles dismissal.
-  mask: Region { item: column.swapped ? null : card }
-
-  WlrLayershell.namespace: "sahv-menu-column"
-  WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-  onReadyChanged: {
-    if (ready) Qt.callLater(function() { column.mapped = column.ready })
-    else column.mapped = false
-  }
-  onShownChanged: if (!shown) host.closeActivePopout()
+  onMenuVisibleChanged: if (!menuVisible) host.closeActivePopout()
 
   // An Exclusive layer surface receives every pointer event on Hyprland, so
   // while the column is up the stock menu drops to OnDemand. It still takes
-  // keyboard focus when it maps; clicks can now reach the column and the
-  // panels it opens.
+  // keyboard focus when it maps; clicks can now reach the panels the column
+  // opens.
   Binding {
     target: column.menuPanel
     property: "WlrLayershell.keyboardFocus"
@@ -181,15 +159,14 @@ PanelWindow {
 
   // OnDemand focus is granted when the menu maps, but never handed back:
   // a panel takes the keyboard while open and, once closed, Hyprland gives
-  // it to the window behind; clicking a column widget does the same, since
-  // the column never takes the keyboard. So whenever the open menu is left
-  // without focus and nothing of the column's is showing, re-take it the
-  // way KeyboardPanel does: Exclusive for a moment, then back to OnDemand.
-  // Not while a panel or tray popup is up, which needs the keyboard itself.
+  // it to the window behind. So whenever the open menu is left without
+  // focus and nothing of the column's is showing, re-take it the way
+  // KeyboardPanel does: Exclusive for a moment, then back to OnDemand. Not
+  // while a panel or tray popup is up, which needs the keyboard itself.
   property bool primingMenuFocus: false
 
   function ensureMenuFocus() {
-    if (!mapped || host.activePopout || menuFocusProbe.menuActive || primingMenuFocus) return
+    if (!menuVisible || host.activePopout || menuFocusProbe.menuActive || primingMenuFocus) return
     primingMenuFocus = true
     menuFocusPrimeTimer.restart()
   }
@@ -217,7 +194,9 @@ PanelWindow {
 
   BorderSurface {
     id: card
-    x: 0
+    parent: column.menuPanel ? column.menuPanel.contentItem : column
+    visible: column.shown
+    x: Math.round(column.columnLeft)
     y: column.menuCard ? column.menuCard.y : 0
     width: column.columnWidth
     // Matches the menu card so the two read as a pair; grows past it only if
@@ -286,11 +265,12 @@ PanelWindow {
   // window, so the column draws its own bubble under the hovered button.
   BorderSurface {
     id: tooltipBubble
+    parent: card.parent
     readonly property var target: host.tooltipShown ? host.tooltipTarget : null
     readonly property point targetPos: {
-      if (!target) return Qt.point(0, 0)
-      var topLeft = target.mapToItem(column.contentItem, 0, 0)
-      var bottomRight = target.mapToItem(column.contentItem, target.width, target.height)
+      if (!target || !parent) return Qt.point(0, 0)
+      var topLeft = target.mapToItem(parent, 0, 0)
+      var bottomRight = target.mapToItem(parent, target.width, target.height)
       return Qt.point((topLeft.x + bottomRight.x) / 2, bottomRight.y)
     }
     visible: target !== null
@@ -319,12 +299,41 @@ PanelWindow {
     layoutConfig: column.layoutConfig
   }
 
-  // Panels declare their KeyboardPanel at the top level of the widget.
-  function centerPanelOf(widget) {
+  // Only its width and screen matter, to KeyboardPanel's placement math (see
+  // the top of this file): a transparent 1px strip that takes no input. It
+  // must be mapped for a panel to resolve it, so it maps with the menu; the
+  // column card does not wait on it.
+  PanelWindow {
+    id: panelAnchorWindow
+    visible: column.menuVisible
+    screen: column.targetScreen
+    anchors { top: true; right: true }
+    implicitWidth: column.anchorWindowWidth
+    implicitHeight: 1
+    mask: Region {}
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+    WlrLayershell.namespace: "sahv-menu-panel-anchor"
+
+    Item { id: panelAnchor; width: 1; height: 1 }
+  }
+
+  // Most panels declare their KeyboardPanel at the top level of the widget;
+  // clock and weather load theirs through a Loader in the widget, so one
+  // level into a loaded item is searched too. Pointed at the KeyboardPanel
+  // itself: those widgets re-inject their panel's own anchorItem (their
+  // button) later, which no longer reaches it.
+  function placePanelOf(widget) {
     var data = widget.data || []
     for (var i = 0; i < data.length; i++) {
       var obj = data[i]
-      if (obj && "centerOnBar" in obj && "cardOrigin" in obj) obj.centerOnBar = true
+      if (!obj) continue
+      if ("centerOnBar" in obj && "cardOrigin" in obj) {
+        obj.anchorItem = panelAnchor
+        obj.centerOnBar = true
+      } else if ("item" in obj && obj.item && obj.item !== widget) {
+        placePanelOf(obj.item)
+      }
     }
   }
 
@@ -361,7 +370,7 @@ PanelWindow {
       })
       if (!widget) return
       host.registerWidget(widgetId, widget)
-      column.centerPanelOf(widget)
+      column.placePanelOf(widget)
     }
 
     function teardown() {
