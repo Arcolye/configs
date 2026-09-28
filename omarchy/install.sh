@@ -10,7 +10,7 @@ set -e
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHELL_JSON="$HOME/.config/omarchy/shell.json"
 AUTOSTART="$HOME/.config/hypr/autostart.lua"
-PLUGIN_TARGET="$HOME/.config/omarchy/plugins/sahv.monitor"
+PLUGIN_DIR="$HOME/.config/omarchy/plugins"
 MONITOR_OFF_STATE="$HOME/.local/state/omarchy/monitor-off-timeout"
 NEVER_LOCK=315360000
 CLOCK_FORMAT="h:mm AP"
@@ -38,12 +38,16 @@ link_file "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-m
 link_file "$OMARCHY_DIR/hypr/looknfeel.lua" "$HOME/.config/hypr/looknfeel.lua"
 link_file "$OMARCHY_DIR/starship.toml" "$HOME/.config/starship.toml"
 
-mkdir -p "$(dirname "$PLUGIN_TARGET")"
-if [ -d "$PLUGIN_TARGET" ] && [ ! -L "$PLUGIN_TARGET" ]; then
-  echo "Skipping plugin link: $PLUGIN_TARGET is a real directory. Move it aside and re-run."
-else
-  ln -sfn "$OMARCHY_DIR/plugins/sahv.monitor" "$PLUGIN_TARGET"
-fi
+mkdir -p "$PLUGIN_DIR"
+for plugin in "$OMARCHY_DIR"/plugins/*/; do
+  plugin="${plugin%/}"
+  target="$PLUGIN_DIR/$(basename "$plugin")"
+  if [ -d "$target" ] && [ ! -L "$target" ]; then
+    echo "Skipping plugin link: $target is a real directory. Move it aside and re-run."
+  else
+    ln -sfn "$plugin" "$target"
+  fi
+done
 
 omarchy toggle screensaver-off on
 
@@ -52,13 +56,21 @@ touch "$AUTOSTART"
 grep -Fqx 'o.launch_on_start("hypridle")' "$AUTOSTART" ||
   printf '%s\n' 'o.launch_on_start("hypridle")' >>"$AUTOSTART"
 
-# Bar widgets. Enabling goes through the running shell, which writes
-# shell.json itself, so this runs before the direct shell.json edits below.
+# Plugins. Enabling goes through the running shell, which writes shell.json
+# itself, so this runs before the direct shell.json edits below. The rescan
+# picks up plugin directories linked above.
+omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+sleep 1
+
 if ! plugin_enabled sahv.monitor; then
-  omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
-  sleep 1
   omarchy plugin enable sahv.monitor >/dev/null 2>&1 ||
     echo "Could not enable sahv.monitor (is the Omarchy shell running?). Run: omarchy plugin enable sahv.monitor"
+fi
+
+# Wraps the stock Omarchy menu; see plugins/sahv.menu/Menu.qml.
+if ! plugin_enabled sahv.menu; then
+  omarchy plugin enable sahv.menu >/dev/null 2>&1 ||
+    echo "Could not enable sahv.menu (is the Omarchy shell running?). Run: omarchy plugin enable sahv.menu"
 fi
 
 if ! plugin_enabled omarchy.tailscale; then

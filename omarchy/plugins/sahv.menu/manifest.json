@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "sahv.menu",
+  "name": "Menu with status column",
+  "version": "0.1.0",
+  "author": "Sahv",
+  "description": "Wraps the stock Omarchy menu and adds the bar's widgets in a column to its left",
+  "kinds": [
+    "menu"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "menu": "Menu.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.menu"
+  }
+}
