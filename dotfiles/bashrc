@@ -2,3 +2,9 @@
 
 # Typing a bare directory name (e.g. `~`) cds into it
 shopt -s autocd
+
+# Omarchy aliases g='git', but bash doesn't complete aliases; reuse git's completion for g
+if [ -f /usr/share/bash-completion/completions/git ]; then
+  source /usr/share/bash-completion/completions/git
+  __git_complete g __git_main
+fi
