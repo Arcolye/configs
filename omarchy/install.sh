@@ -10,7 +10,6 @@ set -e
 OMARCHY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHELL_JSON="$HOME/.config/omarchy/shell.json"
 AUTOSTART="$HOME/.config/hypr/autostart.lua"
-BINDINGS="$HOME/.config/hypr/bindings.lua"
 PLUGIN_DIR="$HOME/.config/omarchy/plugins"
 MONITOR_OFF_STATE="$HOME/.local/state/omarchy/monitor-off-timeout"
 NEVER_LOCK=315360000
@@ -57,18 +56,6 @@ touch "$AUTOSTART"
 grep -Fqx 'o.launch_on_start("hypridle")' "$AUTOSTART" ||
   printf '%s\n' 'o.launch_on_start("hypridle")' >>"$AUTOSTART"
 
-# SUPER+SPACE goes straight to sahv.menu's GlobalShortcut in the running
-# shell, skipping the ~55ms `omarchy-menu toggle` command chain.
-touch "$BINDINGS"
-grep -Fq 'hl.dsp.global("sahv:menu")' "$BINDINGS" || cat >>"$BINDINGS" <<'LUA'
-
--- SUPER+SPACE goes straight to the sahv.menu plugin's GlobalShortcut in the
--- running shell (~/.dotfiles/omarchy/plugins/sahv.menu), skipping the ~55ms
--- `omarchy-menu toggle` command chain. Does nothing if sahv.menu is disabled.
-hl.unbind("SUPER + SPACE")
-o.bind("SUPER + SPACE", "Omarchy menu", hl.dsp.global("sahv:menu"))
-LUA
-
 # Plugins. Enabling goes through the running shell, which writes shell.json
 # itself, so this runs before the direct shell.json edits below. The rescan
 # picks up plugin directories linked above.
@@ -78,12 +65,6 @@ sleep 1
 if ! plugin_enabled sahv.monitor; then
   omarchy plugin enable sahv.monitor >/dev/null 2>&1 ||
     echo "Could not enable sahv.monitor (is the Omarchy shell running?). Run: omarchy plugin enable sahv.monitor"
-fi
-
-# Wraps the stock Omarchy menu; see plugins/sahv.menu/Menu.qml.
-if ! plugin_enabled sahv.menu; then
-  omarchy plugin enable sahv.menu >/dev/null 2>&1 ||
-    echo "Could not enable sahv.menu (is the Omarchy shell running?). Run: omarchy plugin enable sahv.menu"
 fi
 
 if ! plugin_enabled omarchy.tailscale; then
