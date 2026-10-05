@@ -37,6 +37,7 @@ command -v hypridle >/dev/null 2>&1 || omarchy pkg add hypridle
 
 link_file "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-monitor-off-set"
 link_file "$OMARCHY_DIR/bin/omarchy-monitor-toggle" "$HOME/.local/bin/omarchy-monitor-toggle"
+link_file "$OMARCHY_DIR/bin/omarchy-workspace-layout-toggle" "$HOME/.local/bin/omarchy-workspace-layout-toggle"
 link_file "$OMARCHY_DIR/hypr/looknfeel.lua" "$HOME/.config/hypr/looknfeel.lua"
 link_file "$OMARCHY_DIR/starship.toml" "$HOME/.config/starship.toml"
 

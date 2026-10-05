@@ -8,10 +8,15 @@
      gaps_out = 6,
 --     border_size = 6,
 --
---     -- Change to niri-like side-scrolling layout.
---     layout = "scrolling",
+     -- One fullscreen-tiled window at a time on every workspace.
+     layout = "monocle",
    },
  })
+
+-- SUPER+L flips the workspace between monocle and dwindle (was Omarchy's
+-- dwindle/scrolling toggle, which had no way back to monocle).
+hl.unbind("SUPER + L")
+o.bind("SUPER + L", "Toggle workspace layout", "omarchy-workspace-layout-toggle")
 
 -- https://wiki.hypr.land/Configuring/Basics/Variables/#decoration
  hl.config({
