@@ -12,6 +12,7 @@ SHELL_JSON="$HOME/.config/omarchy/shell.json"
 AUTOSTART="$HOME/.config/hypr/autostart.lua"
 PLUGIN_DIR="$HOME/.config/omarchy/plugins"
 MONITOR_OFF_STATE="$HOME/.local/state/omarchy/monitor-off-timeout"
+HYPR_TOGGLES="$HOME/.local/state/omarchy/toggles/hypr"
 NEVER_LOCK=315360000
 CLOCK_FORMAT="h:mm AP"
 
@@ -35,8 +36,13 @@ echo "Applying Omarchy customizations..."
 command -v hypridle >/dev/null 2>&1 || omarchy pkg add hypridle
 
 link_file "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-monitor-off-set"
+link_file "$OMARCHY_DIR/bin/omarchy-monitor-toggle" "$HOME/.local/bin/omarchy-monitor-toggle"
 link_file "$OMARCHY_DIR/hypr/looknfeel.lua" "$HOME/.config/hypr/looknfeel.lua"
 link_file "$OMARCHY_DIR/starship.toml" "$HOME/.config/starship.toml"
+
+# Copied, not linked: Omarchy's toggle loader only picks up regular files.
+mkdir -p "$HYPR_TOGGLES"
+install -m 644 "$OMARCHY_DIR/hypr/sahv-monitors-disabled.lua" "$HYPR_TOGGLES/sahv-monitors-disabled.lua"
 
 mkdir -p "$PLUGIN_DIR"
 for plugin in "$OMARCHY_DIR"/plugins/*/; do
@@ -55,6 +61,10 @@ mkdir -p "$(dirname "$AUTOSTART")"
 touch "$AUTOSTART"
 grep -Fqx 'o.launch_on_start("hypridle")' "$AUTOSTART" ||
   printf '%s\n' 'o.launch_on_start("hypridle")' >>"$AUTOSTART"
+grep -Fqx 'o.launch_on_start("omarchy-monitor-toggle --watch")' "$AUTOSTART" ||
+  printf '%s\n' 'o.launch_on_start("omarchy-monitor-toggle --watch")' >>"$AUTOSTART"
+# Start the watcher in the running session too; it exits if already running.
+hyprctl dispatch 'hl.dsp.exec_cmd([[uwsm-app -- omarchy-monitor-toggle --watch]])' >/dev/null 2>&1 || true
 
 # Plugins. Enabling goes through the running shell, which writes shell.json
 # itself, so this runs before the direct shell.json edits below. The rescan

@@ -1,0 +1,83 @@
+#!/bin/bash
+
+# omarchy:summary=Enable or disable a monitor (remembered across reboots), or guard against every connected monitor being disabled.
+# omarchy:args=<monitor-name|--recover|--watch>
+# omarchy:examples=omarchy-monitor-toggle HDMI-A-1 | omarchy-monitor-toggle --watch
+
+set -euo pipefail
+
+ARG="${1:?Usage: omarchy-monitor-toggle <monitor-name|--recover|--watch>}"
+# Read by toggles/hypr/sahv-monitors-disabled.lua on every config load.
+STATE_FILE="$HOME/.local/state/omarchy/sahv-monitors-disabled"
+WATCH_LOCK="${XDG_RUNTIME_DIR:-/tmp}/sahv-monitor-toggle-watch.lock"
+
+# A remembered choice can leave every connected monitor disabled, e.g. booting
+# with only the disabled one plugged in. Forget all choices when that happens.
+# FALLBACK is Hyprland's headless stand-in when no real output is active.
+recover() {
+  local monitors connected enabled
+  monitors=$(hyprctl monitors all -j 2>/dev/null) || return 0
+  connected=$(jq '[.[] | select(.name != "FALLBACK")] | length' <<<"$monitors")
+  enabled=$(jq '[.[] | select(.name != "FALLBACK" and .disabled != true)] | length' <<<"$monitors")
+
+  # Nothing connected yet (or ever) is not ours to fix, and an empty state file
+  # means the monitors were disabled elsewhere; reloading would only loop.
+  ((connected > 0 && enabled == 0)) || return 0
+  [[ -s $STATE_FILE ]] || return 0
+
+  : >"$STATE_FILE"
+  hyprctl reload >/dev/null || true
+  omarchy-notification-send -g 󰍹 "All displays were disabled, re-enabled them" 2>/dev/null || true
+}
+
+# Checks at startup (with a few delayed retries while outputs come up) and on
+# every monitor hotplug or config reload. Blocks on Hyprland's event socket,
+# so there is no polling; it exits with the Hyprland session.
+watch() {
+  exec 9>"$WATCH_LOCK"
+  flock -n 9 || exit 0
+
+  recover
+  (for delay in 1 3 7; do sleep "$delay"; recover; done) &
+
+  local socket="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+  while read -r event; do
+    case "$event" in
+      monitoradded*|monitorremoved*|configreloaded*) recover ;;
+    esac
+  done < <(socat -U - "UNIX-CONNECT:$socket")
+}
+
+toggle() {
+  local name="$1" monitors monitor output enabled tmp
+  monitors=$(hyprctl monitors all -j)
+  monitor=$(jq -c --arg name "$name" '.[] | select(.name == $name)' <<<"$monitors")
+  [[ -n $monitor ]] || { echo "No monitor named $name" >&2; exit 1; }
+
+  # Match by description so the choice follows the monitor across port changes.
+  output=$(jq -r 'if (.description // "") != "" then "desc:" + .description else .name end' <<<"$monitor")
+
+  mkdir -p "$(dirname "$STATE_FILE")"
+  touch "$STATE_FILE"
+
+  if jq -e '.disabled == true' <<<"$monitor" >/dev/null; then
+    tmp=$(mktemp)
+    grep -vFx -- "$output" "$STATE_FILE" >"$tmp" || true
+    mv "$tmp" "$STATE_FILE"
+  else
+    enabled=$(jq '[.[] | select(.disabled != true)] | length' <<<"$monitors")
+    if ((enabled <= 1)); then
+      omarchy-notification-send -g 󰍹 "Can't disable the only active display" 2>/dev/null || true
+      exit 1
+    fi
+    grep -qFx -- "$output" "$STATE_FILE" || printf '%s\n' "$output" >>"$STATE_FILE"
+  fi
+
+  hyprctl reload >/dev/null
+}
+
+case "$ARG" in
+  --recover) recover ;;
+  --watch) watch ;;
+  *) toggle "$ARG" ;;
+esac

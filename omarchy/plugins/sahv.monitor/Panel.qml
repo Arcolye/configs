@@ -333,7 +333,9 @@ Panel {
     if (!name) return
     if (enabled && root.enabledDisplayCount <= 1) return
 
-    actionProc.command = ["hyprctl", "keyword", "monitor", name + (enabled ? ",disable" : ",preferred,auto,auto")]
+    // hyprctl keyword is rejected under the Lua config; the helper persists
+    // the choice across config reloads and reboots.
+    actionProc.command = ["omarchy-monitor-toggle", name]
     if (!actionProc.running) actionProc.running = true
   }
 
@@ -570,13 +572,26 @@ Panel {
     owner: root
     bar: root.bar
     open: root.opened
-    focusTarget: keyCatcher
+    focusTarget: activateRepeatFilter
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panelColumn.implicitHeight, Style.space(560))
 
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+
+      // Holds focus so it sees keys before keyCatcher, which doesn't filter
+      // auto-repeat. Disabling a monitor stalls Hyprland long enough that the
+      // Enter/Space release arrives after the 250ms repeat delay, and the
+      // repeated press toggled the display straight back on. Everything else
+      // (including held arrows) bubbles up to keyCatcher unchanged.
+      Item {
+        id: activateRepeatFilter
+        Keys.onPressed: function(event) {
+          var activateKey = event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space
+          event.accepted = activateKey && event.isAutoRepeat
+        }
+      }
       onMoveRequested: function(dx, dy) {
         if (!root.cursorActive) { root.cursorActive = true; return }
         if (dy !== 0) root.moveCursor(dy)
