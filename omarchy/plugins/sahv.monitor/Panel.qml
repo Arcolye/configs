@@ -62,6 +62,15 @@ Panel {
   // Set while a change is debounced or being applied, so the periodic state
   // read can't snap the slider back to the old value mid-change.
   property bool monitorOffApplyQueued: false
+  // Omarchy's stay-awake (SUPER+CTRL+I / bar indicator). hypridle's
+  // on-timeout skips monitor-off while it's on, so the panel shows the slider
+  // as paused and offers a Resume row.
+  property bool stayAwake: false
+
+  // Omarchy's night light (hyprsunset). Unlike brightness it isn't per
+  // display: one temperature applies to every output.
+  property bool nightLight: false
+
   function monitorOffLabel(value) {
     if (value === "off") return "Never"
     var n = Number(value)
@@ -102,18 +111,22 @@ Panel {
   readonly property var visibleSections: {
     var list = []
     if (brightnessAvailable) list.push("brightness")
+    list.push("nightlight")
     list.push("textsize")
     list.push("scale")
     list.push("monitoroff")
+    if (stayAwake) list.push("stayawake")
     if (displays.length > 1) list.push("monitors")
     return list
   }
 
   function sectionCount(section) {
     if (section === "brightness") return 0  // only the slider sentinel at -1
+    if (section === "nightlight") return 1  // the toggle row
     if (section === "textsize") return 0    // slider sentinel at -1, like brightness
     if (section === "scale") return scaleValues.length
     if (section === "monitoroff") return 0  // slider sentinel at -1, like text size
+    if (section === "stayawake") return 1   // the Resume row
     if (section === "monitors") return displays.length
     return 0
   }
@@ -186,6 +199,15 @@ Panel {
     if (focusSection === "monitors" && selectedIndex >= 0 && selectedIndex < displays.length) {
       var d = displays[selectedIndex]
       if (d) toggleDisplay(d.name, d.enabled)
+      return
+    }
+    if (focusSection === "stayawake") {
+      allowIdle()
+      return
+    }
+    if (focusSection === "nightlight") {
+      setNightLight(!nightLight)
+      return
     }
     // brightness: no separate action; the slider value is the action.
   }
@@ -264,6 +286,7 @@ Panel {
   function refresh() {
     if (!stateProc.running) stateProc.running = true
     if (!monitorOffStateProc.running) monitorOffStateProc.running = true
+    if (!nightLightStateProc.running) nightLightStateProc.running = true
   }
 
   function setBrightness(value) {
@@ -355,6 +378,36 @@ Panel {
     if (idx < 0) idx = 0
     if (idx > monitorOffStops.length - 1) idx = monitorOffStops.length - 1
     setMonitorOff(monitorOffStops[idx])
+  }
+
+  // Goes through Omarchy's CLI, whose state file the idle service watches, so
+  // the bar indicator updates too.
+  function allowIdle() {
+    if (root.focusSection === "stayawake") {
+      // The row is about to disappear; land on the slider it was pausing.
+      root.focusSection = "monitoroff"
+      root.selectedIndex = -1
+    }
+    root.stayAwake = false
+    if (!stayAwakeProc.running) stayAwakeProc.running = true
+  }
+
+  // Applied through the night light service's IPC rather than
+  // omarchy-toggle-nightlight: explicit on/off can't be misread when
+  // hyprsunset's identity profile leaves the temperature at neither preset,
+  // and the service updates the bar indicator itself.
+  function setNightLight(on) {
+    root.nightLight = on
+    if (!nightLightProc.running) runNightLight()
+  }
+
+  function nightLightAction() {
+    return root.nightLight ? "enable" : "disable"
+  }
+
+  function runNightLight() {
+    nightLightProc.command = ["omarchy-shell", "nightlight", nightLightAction()]
+    nightLightProc.running = true
   }
 
   // Each apply restarts hypridle, so key repeats are debounced; a change that
@@ -494,14 +547,44 @@ Panel {
 
   Process {
     id: monitorOffStateProc
-    command: ["bash", "-c", "cat \"$HOME/.local/state/omarchy/monitor-off-timeout\" 2>/dev/null || echo 3600"]
+    command: ["bash", "-c", "cat \"$HOME/.local/state/omarchy/monitor-off-timeout\" 2>/dev/null || echo 3600; omarchy-toggle-idle status"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        var lines = String(text || "").split("\n")
+        if (!stayAwakeProc.running) root.stayAwake = Model.parseEnabledStatus(lines[1])
         if (root.monitorOffApplyQueued || monitorOffProc.running) return
-        var v = String(text || "").trim()
+        var v = String(lines[0] || "").trim()
         root.monitorOffValue = v !== "" ? v : "3600"
       }
+    }
+  }
+
+  Process {
+    id: stayAwakeProc
+    command: ["omarchy-toggle-idle", "allow-idle"]
+    stdout: StdioCollector { waitForEnd: true }
+    onRunningChanged: if (!running) root.refresh()
+  }
+
+  Process {
+    id: nightLightStateProc
+    command: ["omarchy-shell", "nightlight", "status"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      // Skipped mid-apply so the switch doesn't flick back to the old state.
+      onStreamFinished: if (!nightLightProc.running) root.nightLight = Model.parseEnabledStatus(text)
+    }
+  }
+
+  Process {
+    id: nightLightProc
+    stdout: StdioCollector { waitForEnd: true }
+    // A toggle made mid-apply is sent once this one exits.
+    onRunningChanged: {
+      if (running) return
+      if (command[2] !== root.nightLightAction()) root.runNightLight()
+      else root.refresh()
     }
   }
 
@@ -752,6 +835,31 @@ Panel {
             }
           }
 
+          // ---------- Night light ----------
+          PanelSeparator {
+            foreground: root.bar.foreground
+          }
+
+          Toggle {
+            id: nightLightRow
+            width: parent.width
+            label: "Night light"
+            description: "Warmer colors on all displays"
+            checked: root.nightLight
+            hasCursor: root.cursorActive && root.focusSection === "nightlight"
+            onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(nightLightRow)
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+            titleSize: Style.font.body
+            onClicked: root.setNightLight(!root.nightLight)
+            onHovered: function(isHovered) {
+              if (!isHovered || root.reflowingText) return
+              root.cursorActive = true
+              root.focusSection = "nightlight"
+              root.selectedIndex = 0
+            }
+          }
+
           // ---------- Text size ----------
           PanelSeparator {
             foreground: root.bar.foreground
@@ -914,10 +1022,11 @@ Panel {
               Text {
                 id: monitorOffLabelText
                 textFormat: Text.PlainText
-                text: root.monitorOffLabel(monitorOffSlider.dragging
+                text: (root.stayAwake && !monitorOffSlider.dragging ? "Paused · " : "")
+                      + root.monitorOffLabel(monitorOffSlider.dragging
                       ? root.monitorOffStops[Math.round(monitorOffSlider.liveValue)]
                       : root.monitorOffValue)
-                color: Qt.darker(root.bar.foreground, 1.4)
+                color: root.stayAwake ? Color.accent : Qt.darker(root.bar.foreground, 1.4)
                 font.family: root.bar.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -957,6 +1066,72 @@ Panel {
                   root.focusSection = "monitoroff"
                   root.selectedIndex = -1
                 }
+              }
+            }
+
+            CursorSurface {
+              id: stayAwakeRow
+              visible: root.stayAwake
+              width: parent.width
+              implicitHeight: stayAwakeInner.implicitHeight + Style.spacing.xl
+              hasCursor: root.cursorActive && root.focusSection === "stayawake"
+              onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(stayAwakeRow)
+              foreground: root.bar.foreground
+              fill: Style.hoverFillFor(root.bar.foreground, Color.accent)
+
+              Row {
+                id: stayAwakeInner
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Style.space(6)
+                anchors.rightMargin: Style.space(6)
+                spacing: Style.space(8)
+
+                Text {
+                  id: stayAwakeIcon
+                  text: "󰅶"
+                  color: Color.accent
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.title
+                  width: Style.space(22)
+                  horizontalAlignment: Text.AlignHCenter
+                  anchors.verticalCenter: parent.verticalCenter
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  text: "Stay awake is on"
+                  color: root.bar.foreground
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.body
+                  elide: Text.ElideRight
+                  width: parent.width - stayAwakeIcon.width - stayAwakeAction.width - parent.spacing * 2
+                  anchors.verticalCenter: parent.verticalCenter
+                }
+
+                Text {
+                  id: stayAwakeAction
+                  textFormat: Text.PlainText
+                  text: "Resume"
+                  color: Color.accent
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                  anchors.verticalCenter: parent.verticalCenter
+                }
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onContainsMouseChanged: if (containsMouse && !root.reflowingText) {
+                  root.cursorActive = true
+                  root.focusSection = "stayawake"
+                  root.selectedIndex = 0
+                }
+                onClicked: root.allowIdle()
               }
             }
           }

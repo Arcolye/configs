@@ -111,6 +111,16 @@ function parseDisplays(raw) {
   }
 }
 
+// Reads `{"enabled": bool}` status JSON (omarchy-toggle-idle status,
+// omarchy-shell nightlight status); anything unparseable counts as off.
+function parseEnabledStatus(raw) {
+  try {
+    return JSON.parse(String(raw || "")).enabled === true
+  } catch (e) {
+    return false
+  }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     clampBrightness: clampBrightness,
@@ -119,6 +129,7 @@ if (typeof module !== "undefined") {
     matchingScaleIndex: matchingScaleIndex,
     availableScales: availableScales,
     brightnessName: brightnessName,
-    parseDisplays: parseDisplays
+    parseDisplays: parseDisplays,
+    parseEnabledStatus: parseEnabledStatus
   }
 }

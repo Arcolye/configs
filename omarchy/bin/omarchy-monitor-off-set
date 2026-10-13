@@ -23,14 +23,19 @@ fi
 
 echo "$VALUE" > "$STATE_FILE"
 
+# D-Bus inhibits are ignored because Steam takes one and often never releases
+# it, pinning the monitors on while only the launcher/store is open. Instead,
+# on-timeout skips monitor-off while a Steam game runs: every game is launched
+# under `reaper SteamLaunch AppId=...`, which exits with the game. The [=]
+# keeps pgrep -f from matching the sh -c running this very check.
 cat > "$CONF" <<EOF
 general {
-    ignore_dbus_inhibit = false
+    ignore_dbus_inhibit = true
 }
 
 listener {
     timeout = $TIMEOUT_SECONDS
-    on-timeout = [ -f "$STAY_AWAKE_FILE" ] || hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'
+    on-timeout = [ -f "$STAY_AWAKE_FILE" ] || pgrep -f 'SteamLaunch AppId[=]' >/dev/null || hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'
     on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'
 }
 EOF
