@@ -1,0 +1,68 @@
+#!/bin/bash
+# Generate launcher entries for every installed Steam game.
+# Creates ~/.local/share/applications/steam-game-<appid>.desktop per game and
+# removes entries for games that are no longer installed.
+
+set -euo pipefail
+
+STEAM_ROOT="${STEAM_ROOT:-$HOME/.local/share/Steam}"
+APPS_DIR="$HOME/.local/share/applications"
+PREFIX="steam-game-"
+# Tools that show up as "installed apps" but aren't games.
+SKIP_REGEX='^(Proton|Steam Linux Runtime|Steamworks Common Redistributables)'
+
+mkdir -p "$APPS_DIR"
+
+acf_value() { # file key
+  sed -n "s/^[[:space:]]*\"$2\"[[:space:]]*\"\(.*\)\"[[:space:]]*$/\1/p" "$1" | head -n1
+}
+
+# Every Steam library folder (main install plus any extra drives).
+libraries=("$STEAM_ROOT")
+if [[ -f "$STEAM_ROOT/steamapps/libraryfolders.vdf" ]]; then
+  while IFS= read -r path; do
+    [[ "$path" != "$STEAM_ROOT" ]] && libraries+=("$path")
+  done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$STEAM_ROOT/steamapps/libraryfolders.vdf")
+fi
+
+declare -A keep=()
+
+for lib in "${libraries[@]}"; do
+  for acf in "$lib"/steamapps/appmanifest_*.acf; do
+    [[ -f "$acf" ]] || continue
+    appid=$(acf_value "$acf" appid)
+    name=$(acf_value "$acf" name)
+    flags=$(acf_value "$acf" StateFlags)
+    [[ -n "$appid" && -n "$name" ]] || continue
+    [[ "$name" =~ $SKIP_REGEX ]] && continue
+    (( (${flags:-0} & 4) )) || continue  # 4 = fully installed
+
+    icon=$(find "$STEAM_ROOT/appcache/librarycache/$appid" -maxdepth 1 -regextype posix-extended \
+      -regex '.*/[0-9a-f]{40}\.jpg' -print -quit 2>/dev/null || true)
+    [[ -n "$icon" ]] || icon=steam
+
+    file="$APPS_DIR/$PREFIX$appid.desktop"
+    keep["$file"]=1
+    content="[Desktop Entry]
+Type=Application
+Name=$name
+Comment=Play $name on Steam
+Exec=steam steam://rungameid/$appid
+Icon=$icon
+Terminal=false
+Categories=Game;
+X-Steam-AppId=$appid"
+    # Only touch the file when it actually changes, so the launcher doesn't
+    # rescan the applications folder for nothing.
+    if [[ ! -f "$file" || "$(<"$file")" != "$content" ]]; then
+      printf '%s\n' "$content" >"$file"
+    fi
+  done
+done
+
+# Remove entries for uninstalled games.
+for file in "$APPS_DIR/$PREFIX"*.desktop; do
+  [[ -f "$file" && -z "${keep[$file]:-}" ]] && rm -f "$file"
+done
+
+exit 0

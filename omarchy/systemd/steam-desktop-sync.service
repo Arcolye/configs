@@ -1,0 +1,6 @@
+[Unit]
+Description=Sync Steam games into the app launcher
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/steam-desktop-sync

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch Steam library for installs/uninstalls
+
+[Path]
+PathChanged=%h/.local/share/Steam/steamapps
+Unit=steam-desktop-sync.service
+
+[Install]
+WantedBy=default.target

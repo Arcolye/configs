@@ -38,6 +38,7 @@ command -v hypridle >/dev/null 2>&1 || omarchy pkg add hypridle
 link_file "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-monitor-off-set"
 link_file "$OMARCHY_DIR/bin/omarchy-monitor-toggle" "$HOME/.local/bin/omarchy-monitor-toggle"
 link_file "$OMARCHY_DIR/bin/omarchy-workspace-layout-toggle" "$HOME/.local/bin/omarchy-workspace-layout-toggle"
+link_file "$OMARCHY_DIR/bin/steam-desktop-sync" "$HOME/.local/bin/steam-desktop-sync"
 link_file "$OMARCHY_DIR/hypr/looknfeel.lua" "$HOME/.config/hypr/looknfeel.lua"
 link_file "$OMARCHY_DIR/starship.toml" "$HOME/.config/starship.toml"
 
@@ -57,6 +58,16 @@ for plugin in "$OMARCHY_DIR"/plugins/*/; do
 done
 
 omarchy toggle screensaver-off on
+
+# Steam games as launcher entries, kept in sync by a user path unit. Units are
+# copied, not linked, so systemctl enable treats them as ordinary unit files.
+# The watcher waits harmlessly if Steam isn't installed yet.
+SYSTEMD_USER="$HOME/.config/systemd/user"
+mkdir -p "$SYSTEMD_USER"
+install -m 644 "$OMARCHY_DIR"/systemd/steam-desktop-sync.{service,path} "$SYSTEMD_USER/"
+systemctl --user daemon-reload
+systemctl --user enable --now steam-desktop-sync.path >/dev/null 2>&1 || true
+"$HOME/.local/bin/steam-desktop-sync"
 
 mkdir -p "$(dirname "$AUTOSTART")"
 touch "$AUTOSTART"
