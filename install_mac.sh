@@ -30,7 +30,8 @@ brew install \
   fzf \
   neovim \
   git \
-  mise
+  mise \
+  jq
 
 # Install GUI apps
 echo "Installing applications..."

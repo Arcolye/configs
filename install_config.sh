@@ -15,6 +15,8 @@
 #   - <name>.merge.json is deep-merged into the app's <name>.json (repo keys
 #     win, everything else the app wrote is kept). If <name>.json doesn't
 #     exist yet it is skipped, so the app can write its own defaults first.
+#   - config/<app>/post-install.sh, if present, runs after that app's files are
+#     installed (it is not copied). Used to open Herdr's recent-tabs mod.
 #   - An app is skipped until ~/.config/<app> exists (launch it once first).
 
 set -e
@@ -33,7 +35,7 @@ for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     --dry-run|-n) DRY=1 ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "Unknown option: $arg" >&2; exit 1 ;;
     *) APPS+=("${arg%/}") ;;
   esac
@@ -181,7 +183,11 @@ for app in "${APPS[@]}"; do
         install_file "$src" "$DEST_ROOT/$rel" "$rel"
         ;;
     esac
-  done < <(find "$src_dir" -type f ! -name '.DS_Store' -print0 | sort -z)
+  done < <(find "$src_dir" -type f ! -name '.DS_Store' ! -name post-install.sh -print0 | sort -z)
+
+  if [ "$DRY" -eq 0 ] && [ -x "$src_dir/post-install.sh" ]; then
+    "$src_dir/post-install.sh" || true
+  fi
 done
 
 if [ "$CONFLICTS" -gt 0 ]; then

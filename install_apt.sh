@@ -15,7 +15,8 @@ sudo apt install -y \
   zsh \
   tmux \
   fzf \
-  neovim
+  neovim \
+  jq
 
 # Install mise if not present
 if ! command -v mise &>/dev/null; then
