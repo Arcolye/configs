@@ -53,6 +53,10 @@ if [ -d "/Applications/Karabiner-Elements.app" ] || [ -d "$HOME/Applications/Kar
   echo "Linked Karabiner config"
 fi
 
+# Copy app configs from config/ (skips apps that aren't installed, never
+# overwrites files changed outside the repo).
+"$SCRIPT_DIR/install_config.sh"
+
 echo "Dotfiles linked from $DOTFILES_DIR"
 echo "~/.zshrc loads $DOTFILES_DIR/zshrc"
 echo "~/.bashrc loads $DOTFILES_DIR/bashrc"

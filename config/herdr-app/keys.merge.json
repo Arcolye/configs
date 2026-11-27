@@ -1,0 +1,10 @@
+{
+  "global": {
+    "ctrl-tab": "recent-tabs.next",
+    "ctrl-shift-tab": "recent-tabs.prev"
+  },
+  "mod:recent-tabs-switcher": {
+    "ctrl-tab": "recent-tabs-switcher.next",
+    "ctrl-shift-tab": "recent-tabs-switcher.prev"
+  }
+}

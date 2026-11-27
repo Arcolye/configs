@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Recent tabs", "overlay": { "kind": "window", "key": "recent-tabs", "keep": true, "frame": "none" } }
