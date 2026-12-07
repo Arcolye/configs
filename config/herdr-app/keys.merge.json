@@ -1,7 +1,11 @@
 {
   "global": {
     "ctrl-tab": "recent-tabs.next",
-    "ctrl-shift-tab": "recent-tabs.prev"
+    "ctrl-shift-tab": "recent-tabs.prev",
+    "ctrl-t": "tab.new",
+    "ctrl-w": "tab.close",
+    "cmd-\\": "layout.toggle:sidebar",
+    "ctrl-\\": "layout.toggle:sidebar"
   },
   "mod:recent-tabs-switcher": {
     "ctrl-tab": "recent-tabs-switcher.next",
