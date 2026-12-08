@@ -36,15 +36,35 @@ echo "Applying Omarchy customizations..."
 command -v hypridle >/dev/null 2>&1 || omarchy pkg add hypridle
 
 link_file "$OMARCHY_DIR/bin/omarchy-monitor-off-set" "$HOME/.local/bin/omarchy-monitor-off-set"
-link_file "$OMARCHY_DIR/bin/omarchy-monitor-toggle" "$HOME/.local/bin/omarchy-monitor-toggle"
+link_file "$OMARCHY_DIR/bin/sahv-monitor-switch" "$HOME/.local/bin/sahv-monitor-switch"
 link_file "$OMARCHY_DIR/bin/omarchy-workspace-layout-toggle" "$HOME/.local/bin/omarchy-workspace-layout-toggle"
 link_file "$OMARCHY_DIR/bin/steam-desktop-sync" "$HOME/.local/bin/steam-desktop-sync"
 link_file "$OMARCHY_DIR/hypr/looknfeel.lua" "$HOME/.config/hypr/looknfeel.lua"
 link_file "$OMARCHY_DIR/starship.toml" "$HOME/.config/starship.toml"
 
-# Copied, not linked: Omarchy's toggle loader only picks up regular files.
+# Keeps monitors switched off in the Display panel off across reloads and
+# logins. A copy, not a link: Omarchy's toggle loader skips symlinks.
 mkdir -p "$HYPR_TOGGLES"
-install -m 644 "$OMARCHY_DIR/hypr/sahv-monitors-disabled.lua" "$HYPR_TOGGLES/sahv-monitors-disabled.lua"
+install -m 644 "$OMARCHY_DIR/hypr/sahv-monitors-off.lua" "$HYPR_TOGGLES/sahv-monitors-off.lua"
+
+# Retired: omarchy-monitor-toggle (with its loader and saved list), the
+# sahv-monitor-watch input watcher and the sahv-monitor-handoff name, all
+# replaced by sahv-monitor-switch. A list saved under the old name carries over.
+OFF_STATE="$HOME/.local/state/omarchy/sahv-monitors-off"
+HANDOFF_STATE="$HOME/.local/state/omarchy/sahv-monitor-handoff"
+[ -f "$HANDOFF_STATE" ] && [ ! -f "$OFF_STATE" ] && mv "$HANDOFF_STATE" "$OFF_STATE"
+rm -f "$HYPR_TOGGLES/sahv-monitor-handoff.lua" "$HANDOFF_STATE"
+# Anchored to the interpreter, so a shell or editor whose command line merely
+# mentions the name isn't matched.
+pkill -f '^[^ ]*bash [^ ]*/omarchy-monitor-toggle --watch' 2>/dev/null || true
+pkill -f '^[^ ]*python3 -I [^ ]*/sahv-monitor-[w]atch' 2>/dev/null || true
+rm -f "$HYPR_TOGGLES/sahv-monitors-disabled.lua" \
+  "$HOME/.local/state/omarchy/sahv-monitors-disabled" \
+  "$HOME/.local/state/omarchy/sahv-monitors-disabled.bak"
+rm -rf "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/sahv-monitor-watch"
+for retired in omarchy-monitor-toggle sahv-monitor-watch sahv-monitor-handoff; do
+  [ -L "$HOME/.local/bin/$retired" ] && rm -f "$HOME/.local/bin/$retired"
+done
 
 mkdir -p "$PLUGIN_DIR"
 for plugin in "$OMARCHY_DIR"/plugins/*/; do
@@ -73,10 +93,8 @@ mkdir -p "$(dirname "$AUTOSTART")"
 touch "$AUTOSTART"
 grep -Fqx 'o.launch_on_start("hypridle")' "$AUTOSTART" ||
   printf '%s\n' 'o.launch_on_start("hypridle")' >>"$AUTOSTART"
-grep -Fqx 'o.launch_on_start("omarchy-monitor-toggle --watch")' "$AUTOSTART" ||
-  printf '%s\n' 'o.launch_on_start("omarchy-monitor-toggle --watch")' >>"$AUTOSTART"
-# Start the watcher in the running session too; it exits if already running.
-hyprctl dispatch 'hl.dsp.exec_cmd([[uwsm-app -- omarchy-monitor-toggle --watch]])' >/dev/null 2>&1 || true
+sed -i -e '/^o\.launch_on_start("omarchy-monitor-toggle --watch")$/d' \
+  -e '/^o\.launch_on_start("sahv-monitor-watch")$/d' "$AUTOSTART"
 
 # Plugins. Enabling goes through the running shell, which writes shell.json
 # itself, so this runs before the direct shell.json edits below. The rescan
@@ -84,9 +102,16 @@ hyprctl dispatch 'hl.dsp.exec_cmd([[uwsm-app -- omarchy-monitor-toggle --watch]]
 omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
 sleep 1
 
+# sahv.monitor takes the stock Display panel's place on the bar.
 if ! plugin_enabled sahv.monitor; then
-  omarchy plugin enable sahv.monitor >/dev/null 2>&1 ||
+  if plugin_enabled omarchy.monitor; then
+    omarchy plugin enable sahv.monitor --section right --before omarchy.monitor >/dev/null 2>&1 || true
+  fi
+  plugin_enabled sahv.monitor || omarchy plugin enable sahv.monitor >/dev/null 2>&1 ||
     echo "Could not enable sahv.monitor (is the Omarchy shell running?). Run: omarchy plugin enable sahv.monitor"
+fi
+if plugin_enabled sahv.monitor && plugin_enabled omarchy.monitor; then
+  omarchy plugin disable omarchy.monitor >/dev/null 2>&1 || true
 fi
 
 if ! plugin_enabled omarchy.tailscale; then

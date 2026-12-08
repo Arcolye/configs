@@ -1,0 +1,71 @@
+#!/bin/bash
+
+# Switches a monitor off or on in Hyprland, for a monitor that's powered down
+# or showing another machine's input: neither is something HDMI tells Omarchy.
+# Used by the switch in the sahv.monitor Display panel's hero.
+#
+#   sahv-monitor-switch off <output>   e.g. off DP-1
+#   sahv-monitor-switch on <output>
+#   sahv-monitor-switch list           the outputs switched off
+#
+# Switched-off outputs are kept in a state file that hypr/sahv-monitors-off.lua
+# re-applies on every config load, so they stay off across reloads and logins.
+# That loader also turns them back on at login when no other monitor is on. The
+# last monitor that's on can't be switched off.
+
+set -e
+
+STATE="$HOME/.local/state/omarchy/sahv-monitors-off"
+
+usage() {
+  echo "Usage: sahv-monitor-switch on|off <output> | list" >&2
+  exit 2
+}
+
+set_disabled() {
+  local result
+  result=$(hyprctl eval "hl.monitor({ output = \"$1\", disabled = $2 })" 2>&1)
+  [ "$result" = "ok" ] || { echo "hyprctl: $result" >&2; exit 1; }
+}
+
+forget() {
+  [ -f "$STATE" ] || return 0
+  local tmp
+  tmp=$(mktemp "$STATE.XXXXXX")
+  grep -vxF -- "$1" "$STATE" >"$tmp" || true
+  if [ -s "$tmp" ]; then mv "$tmp" "$STATE"; else rm -f "$tmp" "$STATE"; fi
+}
+
+command="$1"
+output="$2"
+
+case "$command" in
+  list)
+    [ -f "$STATE" ] && cat "$STATE"
+    exit 0
+    ;;
+  on | off)
+    [[ "$output" =~ ^[A-Za-z0-9._-]+$ ]] || usage
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+if [ "$command" = "off" ]; then
+  # The monitors that are on, not mirroring and not Hyprland's placeholder.
+  on=$(hyprctl monitors -j | jq -r '.[]
+    | select(.name != "FALLBACK" and (.name | startswith("HEADLESS") | not))
+    | select((.mirrorOf // "none") == "none")
+    | .name')
+  grep -qxF -- "$output" <<<"$on" || { echo "$output is not on." >&2; exit 1; }
+  grep -vxF -- "$output" <<<"$on" | grep -q . ||
+    { echo "$output is the last monitor that's on." >&2; exit 1; }
+
+  set_disabled "$output" true
+  mkdir -p "$(dirname "$STATE")"
+  grep -qxF -- "$output" "$STATE" 2>/dev/null || printf '%s\n' "$output" >>"$STATE"
+else
+  forget "$output"
+  set_disabled "$output" false
+fi
